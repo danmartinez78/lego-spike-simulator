@@ -3,7 +3,10 @@
 // Team strategy, so it lives in TEAM_DIR with the missions, not in the public
 // library, and only coaches and signed-in students can read it.
 //
-//   plans/<id>.json   { title, field, pins, trips, notes, created, updated, by }
+//   plans/<id>.json   { title, field, pins, trips, notes, locked?, created, updated, by }
+//
+// A coach can lock a map; students can still open and print it, and save a
+// changed copy as a new map, but can't change or delete the locked one.
 //
 // Pins and trip points are in mm from the mat's center, like a mission's start.
 
@@ -106,24 +109,36 @@ export function createPlans({ teamDir, sendJson, readBody }) {
         return plans.sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
     }
 
-    async function save(input, by, id) {
+    const LOCKED = 'Your coach locked this map. Use Save as a new map to keep your changes.';
+
+    async function save(input, by, id, coach) {
         const old = id ? await load(id) : undefined;
         if (id && !old) return { error: 'No such map', status: 404 };
+        if (old?.locked && !coach) return { error: LOCKED, status: 403 };
         const { error, plan } = cleanPlan(input);
         if (error) return { error, status: 400 };
         const newId = old?.id ?? crypto.randomUUID().slice(0, 13);
         const now = new Date().toISOString();
-        const stored = { ...plan, created: old?.created ?? now, updated: now, by };
+        // Only coaches lock and unlock; a student's new map starts unlocked.
+        const locked = coach ? input.locked === true : false;
+        const stored = {
+            ...plan,
+            ...(locked ? { locked } : {}),
+            created: old?.created ?? now,
+            updated: now,
+            by
+        };
         await fsp.mkdir(root, { recursive: true });
         await fsp.writeFile(fileOf(newId) + '.tmp', JSON.stringify(stored, null, 2));
         await fsp.rename(fileOf(newId) + '.tmp', fileOf(newId));
         return { plan: { ...stored, id: newId } };
     }
 
-    async function remove(id) {
-        if (!validId(id) || !fs.existsSync(fileOf(id))) return false;
+    async function remove(id, coach) {
+        if (!validId(id) || !fs.existsSync(fileOf(id))) return { status: 404 };
+        if (!coach && (await load(id))?.locked) return { status: 403 };
         await fsp.unlink(fileOf(id));
-        return true;
+        return { status: 200 };
     }
 
     async function readJson(req) {
@@ -136,29 +151,31 @@ export function createPlans({ teamDir, sendJson, readBody }) {
 
     // /api/student/plans and /api/admin/plans: everyone on the team can draw,
     // change and delete maps. `by` is a first name or "Coach".
-    async function handle(req, res, parts, by, who) {
+    async function handle(req, res, parts, by, who, coach) {
         if (parts.length === 0 && req.method === 'GET') {
             sendJson(res, 200, { plans: await list() });
             return;
         }
         if (parts.length === 0 && req.method === 'POST') {
-            const result = await save(await readJson(req), by);
+            const result = await save(await readJson(req), by, undefined, coach);
             if (!result.error) console.log(`${who} added planning map "${result.plan.title}"`);
             sendJson(res, result.error ? result.status : 200, result);
             return;
         }
         if (parts.length === 1 && req.method === 'PUT') {
-            const result = await save(await readJson(req), by, parts[0]);
+            const result = await save(await readJson(req), by, parts[0], coach);
             sendJson(res, result.error ? result.status : 200, result);
             return;
         }
         if (parts.length === 1 && req.method === 'DELETE') {
-            const removed = await remove(parts[0]);
-            if (removed) console.log(`${who} deleted planning map ${parts[0]}`);
+            const { status } = await remove(parts[0], coach);
+            if (status === 200) console.log(`${who} deleted planning map ${parts[0]}`);
             sendJson(
                 res,
-                removed ? 200 : 404,
-                removed ? { deleted: parts[0] } : { error: 'No such map' }
+                status,
+                status === 200
+                    ? { deleted: parts[0] }
+                    : { error: status === 403 ? LOCKED : 'No such map' }
             );
             return;
         }
@@ -166,7 +183,7 @@ export function createPlans({ teamDir, sendJson, readBody }) {
     }
 
     async function handleAdmin(req, res, parts, who) {
-        await handle(req, res, parts, 'Coach', who);
+        await handle(req, res, parts, 'Coach', who, true);
     }
 
     async function handleStudent(req, res, parts, student) {
@@ -175,7 +192,7 @@ export function createPlans({ teamDir, sendJson, readBody }) {
             return;
         }
         const firstName = String(student.name ?? '').split(/\s+/)[0] || 'A teammate';
-        await handle(req, res, parts, firstName, `Student ${student.id.slice(0, 8)}`);
+        await handle(req, res, parts, firstName, `Student ${student.id.slice(0, 8)}`, false);
     }
 
     return { list, load, save, remove, handleAdmin, handleStudent };

@@ -32,6 +32,8 @@ export interface Plan {
     pins: PlanPin[];
     trips: PlanTrip[];
     notes: string;
+    // Locked by a coach: students can open and print it, and save a copy.
+    locked?: boolean;
     updated?: string;
     by?: string;
 }
@@ -122,10 +124,14 @@ function arrow(
     ctx.fill();
 }
 
+// A label beside a point: to the right, or to the left when it would run off
+// the right edge of the map, and kept inside the top and bottom edges.
 function tag(
     ctx: CanvasRenderingContext2D,
+    view: MatView,
     text: string,
-    x: number,
+    anchorX: number,
+    gap: number,
     y: number,
     unit: number,
     fill: string,
@@ -134,6 +140,13 @@ function tag(
     ctx.font = `600 ${12 * unit}px system-ui, sans-serif`;
     const w = ctx.measureText(text).width + 10 * unit;
     const h = 18 * unit;
+    const mapWidth = view.width * view.scale;
+    const mapHeight = view.height * view.scale;
+    const edge = 2 * unit;
+    let x = anchorX + gap;
+    if (x + w > mapWidth - edge) x = anchorX - gap - w;
+    x = Math.max(edge, Math.min(x, mapWidth - edge - w));
+    y = Math.max(h / 2 + edge, Math.min(y, mapHeight - h / 2 - edge));
     ctx.fillStyle = fill;
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.5 * unit;
@@ -189,8 +202,10 @@ export function drawPlan(
         const [sx, sy] = points[0];
         tag(
             ctx,
+            view,
             trip.name || `Trip ${t + 1}`,
-            sx + 9 * unit,
+            sx,
+            9 * unit,
             sy - 14 * unit,
             unit,
             '#ffffff',
@@ -213,7 +228,7 @@ export function drawPlan(
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(pin.number), x, y + 0.5 * unit);
-        if (pin.label) tag(ctx, pin.label, x + r + 3 * unit, y, unit, '#ffffffee', '#111827');
+        if (pin.label) tag(ctx, view, pin.label, x, r + 3 * unit, y, unit, '#ffffffee', '#111827');
     }
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'miter';
