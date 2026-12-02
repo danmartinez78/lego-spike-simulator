@@ -290,22 +290,19 @@ export function layoutLabels(
                 { x: cx + diag, y: cy + diag, w, h },
                 { x: cx - diag - w, y: cy + diag, w, h }
             ];
-            for (const box of spots) {
-                const off =
-                    box.x < edge ||
-                    box.y < edge ||
-                    box.x + box.w > mapW - edge ||
-                    box.y + box.h > mapH - edge
-                        ? 1
-                        : 0;
+            for (const spot of spots) {
+                // Judge the spot where it would really go, pushed inside the map,
+                // so a label pushed in from the edge doesn't land on another one.
+                const box = clamp(spot);
+                const shift = Math.hypot(box.x - spot.x, box.y - spot.y);
                 const covers =
                     placed.filter((b) => overlaps(b, box)).length +
                     pinBoxes.filter((b) => overlaps(b, box)).length;
                 const hits = pathHits(box, lines, 4 * unit);
                 // A label may cover a bit of line rather than move far away.
-                const score = (off + covers) * 1000 + hits * 4 + (d / unit) * 0.08;
+                const score = covers * 1000 + hits * 4 + ((d + shift) / unit) * 0.08;
                 if (!best || score < best.score) best = { box, score };
-                if (off + covers + hits == 0) break search;
+                if (covers + hits == 0 && shift == 0) break search;
             }
         }
         placed.push({ ...id, ...clamp(best!.box) });
