@@ -10,11 +10,13 @@
     import {
         deletePlan,
         drawPlan,
+        labelOffset,
         listPlans,
         pinRadius,
         savePlan,
         tripColors,
         tripVisits,
+        type LabelBox,
         type Plan,
         type PlanPoint
     } from '$lib/plans';
@@ -256,13 +258,24 @@
         if (!fitted) return;
         view = fitted.view;
         drawMat(fitted.ctx, fitted.view, bitmap, 0.2);
-        drawPlan(fitted.ctx, fitted.view, plan, 1, mode == 'trip' ? activeTrip : undefined);
+        labelBoxes = drawPlan(
+            fitted.ctx,
+            fitted.view,
+            plan,
+            1,
+            mode == 'trip' ? activeTrip : undefined
+        );
     }
 
     $: loadMat(plan.field);
     $: draw(canvas, bitmap, mat, width, plan, mode, activeTrip);
 
-    type Grab = { kind: 'pin'; index: number } | { kind: 'point'; trip: number; index: number };
+    let labelBoxes: LabelBox[] = [];
+
+    type Grab =
+        | { kind: 'pin'; index: number }
+        | { kind: 'point'; trip: number; index: number }
+        | { kind: 'label'; pin: number; box: LabelBox; dx: number; dy: number };
     let grab: Grab | undefined;
 
     function eventPoint(event: PointerEvent | MouseEvent) {
@@ -275,6 +288,14 @@
         const v = view;
         const near = (p: PlanPoint, r: number) =>
             Math.hypot(px(v, p.x) - at.x, pz(v, p.z) - at.y) <= r;
+        // Labels are drawn on top, so they come first. A locked map's labels
+        // stay where the coach left them.
+        const box = lockedForMe
+            ? undefined
+            : labelBoxes.findLast(
+                  (b) => at.x >= b.x && at.x <= b.x + b.w && at.y >= b.y && at.y <= b.y + b.h
+              );
+        if (box) return { kind: 'label', pin: box.pin, box, dx: at.x - box.x, dy: at.y - box.y };
         const pin = plan.pins.findLastIndex((p) => near(p, pinRadius(1) + 2));
         if (pin >= 0) return { kind: 'pin', index: pin };
         // The trip being drawn first, so its points are easy to move.
@@ -328,7 +349,11 @@
         if (!grab || !view) return;
         const at = eventPoint(event);
         const p = clampToMat(toMat(view, at.x, at.y));
-        if (grab.kind == 'pin') {
+        if (grab.kind == 'label') {
+            const pin = plan.pins[grab.pin];
+            const box = { ...grab.box, x: at.x - grab.dx, y: at.y - grab.dy };
+            plan.pins[grab.pin] = { ...pin, labelAt: labelOffset(view, pin, box) };
+        } else if (grab.kind == 'pin') {
             plan.pins[grab.index] = { ...plan.pins[grab.index], ...p };
         } else {
             plan.trips[grab.trip].points[grab.index] = p;
@@ -346,6 +371,13 @@
     // Double-click a trip point to take it out.
     function doubleClick(event: MouseEvent) {
         const found = hit(eventPoint(event));
+        // Double-click a label to let it find its own spot again.
+        if (found?.kind == 'label') {
+            const { labelAt: _, ...pin } = plan.pins[found.pin];
+            plan.pins[found.pin] = pin;
+            plan = plan;
+            return;
+        }
         if (found?.kind != 'point') return;
         const trip = plan.trips[found.trip];
         trip.points = trip.points.filter((_, i) => i != found.index);
@@ -580,7 +612,7 @@ li { break-inside: avoid; margin-bottom: 4px; }
                         <span class="text-xs text-gray-500"
                             >{mode == 'trip'
                                 ? 'Click a pin to drive right to it. Drag a point to move it, double-click to take it out.'
-                                : 'Drag a pin to move it.'}</span
+                                : 'Drag a pin or a label to move it. Double-click a label to put it back.'}</span
                         >
                     </div>
                     <div bind:clientWidth={width} class="w-full">
@@ -604,6 +636,20 @@ li { break-inside: avoid; margin-bottom: 4px; }
                             >
                         {/if}
                     </div>
+                    {#if plan.trips.length > 0}
+                        <!-- Trip names live here, not on the map, so they don't cover it. -->
+                        <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700">
+                            {#each plan.trips as trip, i}
+                                <span class="inline-flex items-center gap-1.5">
+                                    <span
+                                        class="inline-block w-6 h-1.5 rounded-full"
+                                        style="background:{trip.color}"
+                                    ></span>
+                                    {trip.name || `Trip ${i + 1}`}
+                                </span>
+                            {/each}
+                        </div>
+                    {/if}
                 </div>
 
                 <aside
