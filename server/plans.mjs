@@ -56,7 +56,18 @@ export function cleanPlan(input) {
         if (!at || !Number.isInteger(number) || number < 0 || number > 99) {
             return { error: 'Each pin needs a place on the mat and a number from 0 to 99' };
         }
-        cleanPins.push({ ...at, number, label: text(pin.label, 60) });
+        const { dx, dz } = pin.labelAt && typeof pin.labelAt === 'object' ? pin.labelAt : {};
+        const labelAt = [dx, dz].every(
+            (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 3000
+        )
+            ? { dx: Math.round(dx), dz: Math.round(dz) }
+            : undefined;
+        cleanPins.push({
+            ...at,
+            number,
+            label: text(pin.label, 60),
+            ...(labelAt ? { labelAt } : {})
+        });
     }
     const cleanTrips = [];
     for (const trip of trips) {

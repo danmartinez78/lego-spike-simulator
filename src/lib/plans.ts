@@ -15,6 +15,9 @@ export interface PlanPoint {
 export interface PlanPin extends PlanPoint {
     number: number;
     label: string;
+    // Where a student dragged the label: its center, in mm from the pin.
+    // Without it the label finds a free spot by itself.
+    labelAt?: { dx: number; dz: number };
 }
 
 export interface PlanTrip {
@@ -124,40 +127,150 @@ function arrow(
     ctx.fill();
 }
 
-// A label beside a point: to the right, or to the left when it would run off
-// the right edge of the map, and kept inside the top and bottom edges.
-function tag(
+// ---- Labels ------------------------------------------------------------------------
+
+// A mission label's box on the canvas, in pixels.
+export interface LabelBox {
+    pin: number;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}
+
+type Box = { x: number; y: number; w: number; h: number };
+
+function overlaps(a: Box, b: Box) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+function inside(box: Box, x: number, y: number) {
+    return x >= box.x && x <= box.x + box.w && y >= box.y && y <= box.y + box.h;
+}
+
+// How many times the trips' lines run through a box (sampled along each line).
+function pathHits(box: Box, lines: number[][][], step: number) {
+    let hits = 0;
+    for (const points of lines) {
+        for (let i = 1; i < points.length; i++) {
+            const [x1, y1] = points[i - 1];
+            const [x2, y2] = points[i];
+            const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / step));
+            for (let k = 0; k <= n; k++) {
+                if (inside(box, x1 + ((x2 - x1) * k) / n, y1 + ((y2 - y1) * k) / n)) {
+                    hits++;
+                    break;
+                }
+            }
+        }
+    }
+    return hits;
+}
+
+function labelFont(unit: number) {
+    return `600 ${12 * unit}px system-ui, sans-serif`;
+}
+
+/**
+ * Place the mission labels: a label a student dragged stays where they put it,
+ * and the others try spots around their pin, nearest first, and take the first
+ * one that doesn't cover another label, a pin, a trip line or the map's edge.
+ */
+export function layoutLabels(
     ctx: CanvasRenderingContext2D,
     view: MatView,
-    text: string,
-    anchorX: number,
-    gap: number,
-    y: number,
-    unit: number,
-    fill: string,
-    color: string
-) {
-    ctx.font = `600 ${12 * unit}px system-ui, sans-serif`;
-    const w = ctx.measureText(text).width + 10 * unit;
-    const h = 18 * unit;
-    const mapWidth = view.width * view.scale;
-    const mapHeight = view.height * view.scale;
+    plan: Pick<Plan, 'pins' | 'trips'>,
+    unit = 1
+): LabelBox[] {
+    const mapW = view.width * view.scale;
+    const mapH = view.height * view.scale;
     const edge = 2 * unit;
-    let x = anchorX + gap;
-    if (x + w > mapWidth - edge) x = anchorX - gap - w;
-    x = Math.max(edge, Math.min(x, mapWidth - edge - w));
-    y = Math.max(h / 2 + edge, Math.min(y, mapHeight - h / 2 - edge));
-    ctx.fillStyle = fill;
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 1.5 * unit;
-    ctx.beginPath();
-    ctx.roundRect(x, y - h / 2, w, h, 4 * unit);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = color;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, x + 5 * unit, y + 0.5 * unit);
+    const r = pinRadius(unit);
+    const g = 4 * unit;
+    const h = 18 * unit;
+    ctx.font = labelFont(unit);
+    const lines = plan.trips.map((t) => t.points.map((p) => [px(view, p.x), pz(view, p.z)]));
+    const pinBoxes = plan.pins.map((p) => ({
+        x: px(view, p.x) - r,
+        y: pz(view, p.z) - r,
+        w: 2 * r,
+        h: 2 * r
+    }));
+    const clamp = (b: Box): Box => ({
+        ...b,
+        x: Math.max(edge, Math.min(b.x, mapW - edge - b.w)),
+        y: Math.max(edge, Math.min(b.y, mapH - edge - b.h))
+    });
+    const placed: LabelBox[] = [];
+    // Dragged labels first, so the others keep out of their way.
+    const order = plan.pins
+        .map((pin, i) => i)
+        .filter((i) => plan.pins[i].label)
+        .sort(
+            (a, b) =>
+                Number(!plan.pins[a].labelAt) - Number(!plan.pins[b].labelAt) ||
+                plan.pins[a].number - plan.pins[b].number
+        );
+    for (const i of order) {
+        const pin = plan.pins[i];
+        const cx = px(view, pin.x);
+        const cy = pz(view, pin.z);
+        const w = ctx.measureText(pin.label).width + 10 * unit;
+        if (pin.labelAt) {
+            const mx = cx + pin.labelAt.dx * view.scale;
+            const my = cy + pin.labelAt.dz * view.scale;
+            placed.push({ pin: i, ...clamp({ x: mx - w / 2, y: my - h / 2, w, h }) });
+            continue;
+        }
+        let best: { box: Box; score: number } | undefined;
+        search: for (const d of [0, 16, 36, 64, 100].map((v) => v * unit)) {
+            const near = r + g + d;
+            const diag = (r + d) * 0.75;
+            const spots: Box[] = [
+                { x: cx + near, y: cy - h / 2, w, h },
+                { x: cx - near - w, y: cy - h / 2, w, h },
+                { x: cx - w / 2, y: cy - near - h, w, h },
+                { x: cx - w / 2, y: cy + near, w, h },
+                { x: cx + diag, y: cy - diag - h, w, h },
+                { x: cx - diag - w, y: cy - diag - h, w, h },
+                { x: cx + diag, y: cy + diag, w, h },
+                { x: cx - diag - w, y: cy + diag, w, h }
+            ];
+            for (const box of spots) {
+                const off =
+                    box.x < edge || box.y < edge || box.x + box.w > mapW - edge
+                        ? 1
+                        : box.y + box.h > mapH - edge
+                          ? 1
+                          : 0;
+                const covers =
+                    placed.filter((b) => overlaps(b, box)).length +
+                    pinBoxes.filter((b) => overlaps(b, box)).length;
+                const hits = pathHits(box, lines, 4 * unit);
+                // A label may cover a bit of line rather than move far away.
+                const score = (off + covers) * 1000 + hits * 4 + (d / unit) * 0.08;
+                if (!best || score < best.score) best = { box, score };
+                if (off + covers + hits == 0) break search;
+            }
+        }
+        placed.push({ pin: i, ...clamp(best!.box) });
+    }
+    return placed;
+}
+
+// The label's center in mm from its pin, for saving where a student dragged it.
+export function labelOffset(view: MatView, pin: PlanPoint, box: Box) {
+    return {
+        dx: Math.round((box.x + box.w / 2 - px(view, pin.x)) / view.scale),
+        dz: Math.round((box.y + box.h / 2 - pz(view, pin.z)) / view.scale)
+    };
+}
+
+function nearestOnBox(box: Box, x: number, y: number) {
+    return [
+        Math.max(box.x, Math.min(x, box.x + box.w)),
+        Math.max(box.y, Math.min(y, box.y + box.h))
+    ];
 }
 
 /**
@@ -170,7 +283,7 @@ export function drawPlan(
     plan: Pick<Plan, 'pins' | 'trips'>,
     unit = 1,
     active?: number
-) {
+): LabelBox[] {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     plan.trips.forEach((trip, t) => {
@@ -199,20 +312,24 @@ export function drawPlan(
             ctx.lineWidth = 2 * unit;
             ctx.stroke();
         });
-        const [sx, sy] = points[0];
-        tag(
-            ctx,
-            view,
-            trip.name || `Trip ${t + 1}`,
-            sx,
-            9 * unit,
-            sy - 14 * unit,
-            unit,
-            '#ffffff',
-            trip.color
-        );
     });
     const r = pinRadius(unit);
+    const labels = layoutLabels(ctx, view, plan, unit);
+    // A thin line from a pin to a label that had to move away from it.
+    for (const box of labels) {
+        const pin = plan.pins[box.pin];
+        const x = px(view, pin.x);
+        const y = pz(view, pin.z);
+        const [nx, ny] = nearestOnBox(box, x, y);
+        const dist = Math.hypot(nx - x, ny - y);
+        if (dist <= r + 8 * unit) continue;
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 1.5 * unit;
+        ctx.beginPath();
+        ctx.moveTo(x + ((nx - x) / dist) * r, y + ((ny - y) / dist) * r);
+        ctx.lineTo(nx, ny);
+        ctx.stroke();
+    }
     for (const pin of plan.pins) {
         const x = px(view, pin.x);
         const y = pz(view, pin.z);
@@ -228,8 +345,22 @@ export function drawPlan(
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(String(pin.number), x, y + 0.5 * unit);
-        if (pin.label) tag(ctx, view, pin.label, x, r + 3 * unit, y, unit, '#ffffffee', '#111827');
+    }
+    for (const box of labels) {
+        ctx.fillStyle = '#ffffffee';
+        ctx.strokeStyle = '#111827';
+        ctx.lineWidth = 1.5 * unit;
+        ctx.beginPath();
+        ctx.roundRect(box.x, box.y, box.w, box.h, 4 * unit);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#111827';
+        ctx.font = labelFont(unit);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(plan.pins[box.pin].label, box.x + 5 * unit, box.y + box.h / 2 + 0.5 * unit);
     }
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'miter';
+    return labels;
 }

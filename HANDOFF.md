@@ -119,7 +119,11 @@ A reader-facing summary of everything the fork adds is in
     change and delete maps, except that a coach can set `locked`: the server then
     refuses students' PUT and DELETE (403), and the window offers students
     **Save as a new map** (a copy, unlocked) instead. Only the admin API sets
-    `locked`. Labels (`tag()` in `src/lib/plans.ts`) flip left near the right edge. Print opens a new window with a 2600 px picture of
+    `locked`. Mission labels are placed by `layoutLabels()` in `src/lib/plans.ts`
+    (spots around the pin, nearest first, avoiding labels, pins, trip lines and
+    the edges; leader line when far), or at a dragged `pin.labelAt` (`{dx, dz}`,
+    mm from the pin to the label's center). Trip names are in a key under the
+    map, not on it. Print opens a new window with a 2600 px picture of
     the map and a legend (`@page` landscape). A trip "visits" a pin when a point
     is within 150 mm; clicking a pin while drawing a trip snaps to it. No MCP
     tools yet; a later idea is drawing the path the simulated robot drove.
