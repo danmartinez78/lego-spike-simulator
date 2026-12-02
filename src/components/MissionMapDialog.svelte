@@ -10,6 +10,7 @@
     import {
         deletePlan,
         drawPlan,
+        labelAnchor,
         labelOffset,
         listPlans,
         pinRadius,
@@ -275,7 +276,7 @@
     type Grab =
         | { kind: 'pin'; index: number }
         | { kind: 'point'; trip: number; index: number }
-        | { kind: 'label'; pin: number; box: LabelBox; dx: number; dy: number };
+        | { kind: 'label'; box: LabelBox; dx: number; dy: number };
     let grab: Grab | undefined;
 
     function eventPoint(event: PointerEvent | MouseEvent) {
@@ -295,7 +296,7 @@
             : labelBoxes.findLast(
                   (b) => at.x >= b.x && at.x <= b.x + b.w && at.y >= b.y && at.y <= b.y + b.h
               );
-        if (box) return { kind: 'label', pin: box.pin, box, dx: at.x - box.x, dy: at.y - box.y };
+        if (box) return { kind: 'label', box, dx: at.x - box.x, dy: at.y - box.y };
         const pin = plan.pins.findLastIndex((p) => near(p, pinRadius(1) + 2));
         if (pin >= 0) return { kind: 'pin', index: pin };
         // The trip being drawn first, so its points are easy to move.
@@ -350,9 +351,11 @@
         const at = eventPoint(event);
         const p = clampToMat(toMat(view, at.x, at.y));
         if (grab.kind == 'label') {
-            const pin = plan.pins[grab.pin];
+            const { kind, index } = grab.box;
             const box = { ...grab.box, x: at.x - grab.dx, y: at.y - grab.dy };
-            plan.pins[grab.pin] = { ...pin, labelAt: labelOffset(view, pin, box) };
+            const labelAt = labelOffset(view, labelAnchor(plan, grab.box), box);
+            if (kind == 'pin') plan.pins[index] = { ...plan.pins[index], labelAt };
+            else plan.trips[index] = { ...plan.trips[index], labelAt };
         } else if (grab.kind == 'pin') {
             plan.pins[grab.index] = { ...plan.pins[grab.index], ...p };
         } else {
@@ -373,8 +376,9 @@
         const found = hit(eventPoint(event));
         // Double-click a label to let it find its own spot again.
         if (found?.kind == 'label') {
-            const { labelAt: _, ...pin } = plan.pins[found.pin];
-            plan.pins[found.pin] = pin;
+            const { kind, index } = found.box;
+            if (kind == 'pin') delete plan.pins[index].labelAt;
+            else delete plan.trips[index].labelAt;
             plan = plan;
             return;
         }
@@ -636,7 +640,7 @@ li { break-inside: avoid; margin-bottom: 4px; }
                             >
                         {/if}
                     </div>
-                    {#if plan.trips.length > 0}
+                    {#if plan.trips.length > 0 && plan.tripKey}
                         <!-- Trip names live here, not on the map, so they don't cover it. -->
                         <div class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-gray-700">
                             {#each plan.trips as trip, i}
@@ -700,6 +704,10 @@ li { break-inside: avoid; margin-bottom: 4px; }
                             <h4 class="font-semibold text-gray-900 flex-1">Trips</h4>
                             <Button size="xs" color="light" on:click={addTrip}>+ New trip</Button>
                         </div>
+                        <label class="flex items-center gap-2 text-gray-700">
+                            <input type="checkbox" class="rounded" bind:checked={plan.tripKey} />
+                            Show trip names in a key under the map
+                        </label>
                         {#if plan.trips.length == 0}
                             <p class="text-gray-500">
                                 A trip is one time the robot leaves the launch area and comes back.

@@ -79,9 +79,10 @@ Mission labels find a free spot by themselves: each tries spots around its pin
 and takes the nearest one that doesn't cover another label, a pin, a trip line
 or the map's edge, with a thin line back to the pin when it had to move away.
 Drag a label to put it somewhere else (it's saved with the map and used when
-printing), or double-click it to let it find its own spot again. Trip names are
-in a color key under the map instead of on it. On a locked map, students can't
-move labels.
+printing), or double-click it to let it find its own spot again. Trip names
+sit at each trip's start and work the same way; tick **Show trip names in a key
+under the map** to take them off the map and list them under it instead (saved
+with the map). On a locked map, students can't move labels.
 
 Maps are stored as `plans/<id>.json` in `TEAM_DIR` (in Download backup too),
 on `/api/student/plans` and `/api/admin/plans` (code in `server/plans.mjs`).

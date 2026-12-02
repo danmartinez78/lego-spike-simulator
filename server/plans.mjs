@@ -24,6 +24,14 @@ function text(value, limit) {
     return typeof value === 'string' ? value.trim().slice(0, limit) : '';
 }
 
+// Where a student dragged a label: mm from its pin or trip start.
+function offset(value) {
+    const { dx, dz } = value && typeof value === 'object' ? value : {};
+    return [dx, dz].every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 3000)
+        ? { dx: Math.round(dx), dz: Math.round(dz) }
+        : undefined;
+}
+
 function point(value) {
     const { x, z } = value && typeof value === 'object' ? value : {};
     if (![x, z].every((n) => typeof n === 'number' && Number.isFinite(n))) return undefined;
@@ -56,12 +64,7 @@ export function cleanPlan(input) {
         if (!at || !Number.isInteger(number) || number < 0 || number > 99) {
             return { error: 'Each pin needs a place on the mat and a number from 0 to 99' };
         }
-        const { dx, dz } = pin.labelAt && typeof pin.labelAt === 'object' ? pin.labelAt : {};
-        const labelAt = [dx, dz].every(
-            (n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 3000
-        )
-            ? { dx: Math.round(dx), dz: Math.round(dz) }
-            : undefined;
+        const labelAt = offset(pin.labelAt);
         cleanPins.push({
             ...at,
             number,
@@ -81,7 +84,8 @@ export function cleanPlan(input) {
             name: text(trip.name, 60),
             color: COLOR.test(trip.color ?? '') ? trip.color.toLowerCase() : '#2563eb',
             notes: text(trip.notes, 300),
-            points: cleaned
+            points: cleaned,
+            ...(offset(trip.labelAt) ? { labelAt: offset(trip.labelAt) } : {})
         });
     }
     return {
@@ -90,7 +94,8 @@ export function cleanPlan(input) {
             field,
             pins: cleanPins,
             trips: cleanTrips,
-            notes: text(input.notes, 2000)
+            notes: text(input.notes, 2000),
+            ...(input.tripKey === true ? { tripKey: true } : {})
         }
     };
 }
