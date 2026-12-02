@@ -16,6 +16,7 @@
         pinRadius,
         savePlan,
         tripColors,
+        tripDash,
         tripVisits,
         type LabelBox,
         type Plan,
@@ -410,67 +411,66 @@
             const pixels = 2600;
             const scale = pixels / mat.width;
             const printView: MatView = { width: mat.width, height: mat.height, scale };
+            // Bigger lines and text than on screen, to read on a posterboard,
+            // and a white border so pins and trip numbers on the edge show whole.
+            const unit = pixels / 760;
+            const pad = Math.round(14 * unit);
             const c = document.createElement('canvas');
-            c.width = pixels;
-            c.height = Math.round(mat.height * scale);
+            c.width = pixels + 2 * pad;
+            c.height = Math.round(mat.height * scale) + 2 * pad;
             const ctx = c.getContext('2d')!;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, c.width, c.height);
+            ctx.translate(pad, pad);
             await drawMat(ctx, printView, bitmap, 0.15);
-            drawPlan(ctx, printView, plan, pixels / 1000);
+            ctx.strokeStyle = '#374151';
+            ctx.lineWidth = 1.5 * unit;
+            ctx.strokeRect(0, 0, pixels, Math.round(mat.height * scale));
+            drawPlan(ctx, printView, plan, unit);
             const image = c.toDataURL('image/png');
-            const pins = [...plan.pins].sort((a, b) => a.number - b.number);
-            const pinRows = pins
-                .map(
-                    (p) =>
-                        `<li><b class="pin">${p.number}</b> ${escape(p.label || '(no name yet)')}</li>`
-                )
-                .join('');
-            const tripRows = plan.trips
+            // A mission's short name, like "M08", or its pin number.
+            const short = (n: number) => {
+                const pin = plan.pins.find((p) => p.number == n);
+                return pin?.label.match(/^M\d+/i)?.[0].toUpperCase() ?? `pin ${n}`;
+            };
+            const sample = (i: number, color: string) => {
+                const dash = tripDash(i).join(' ');
+                return `<svg width="46" height="22" viewBox="0 0 46 22" aria-hidden="true">
+<line x1="12" y1="11" x2="46" y2="11" stroke="${color}" stroke-width="4"${dash ? ` stroke-dasharray="${dash}"` : ''}/>
+<circle cx="11" cy="11" r="10" fill="${color}"/>
+<text x="11" y="15" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${i + 1}</text></svg>`;
+            };
+            const tripKey = (plan.tripKey ? plan.trips : [])
                 .map((t, i) => {
-                    const visits = tripVisits(t, plan.pins);
-                    return `<li><span class="swatch" style="background:${t.color}"></span>
-                        <b>${escape(t.name || `Trip ${i + 1}`)}</b>
-                        ${visits.length ? ` · pins ${visits.join(', ')}` : ''}
-                        ${t.notes ? `<div class="note">${escape(t.notes)}</div>` : ''}
-                        <div class="line"></div></li>`;
+                    const visits = tripVisits(t, plan.pins).map(short);
+                    const name = escape(t.name || `Trip ${i + 1}`);
+                    return `<li>${sample(i, t.color)}<span><b>${name}</b>${
+                        visits.length ? ` <span class="visits">${visits.join(', ')}</span>` : ''
+                    }</span></li>`;
                 })
                 .join('');
-            const date = new Date().toLocaleDateString(undefined, {
-                month: 'long',
-                day: 'numeric',
-                year: 'numeric'
-            });
             win.document.open();
             win.document.write(`<!doctype html><html><head><meta charset="utf-8">
 <title>${escape(plan.title)}</title>
 <style>
-@page { size: landscape; margin: 10mm; }
-* { box-sizing: border-box; }
-body { font-family: system-ui, sans-serif; color: #111827; margin: 0; }
-h1 { font-size: 18px; margin: 0 0 2px; }
-.sub { font-size: 11px; color: #4b5563; margin-bottom: 6px; }
-img { width: 100%; display: block; border: 1px solid #9ca3af; }
-.legend { display: flex; gap: 24px; margin-top: 8px; font-size: 12px; }
-.legend > div { flex: 1; }
-h2 { font-size: 13px; margin: 0 0 4px; }
-ul { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 16px; }
-li { break-inside: avoid; margin-bottom: 4px; }
-.pin { display: inline-block; min-width: 18px; padding: 0 4px; border-radius: 9px;
-  background: #111827; color: #fff; text-align: center; font-size: 11px;
-  -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.swatch { display: inline-block; width: 22px; height: 5px; vertical-align: middle;
-  margin-right: 4px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-.note { color: #374151; }
-.line { border-bottom: 1px solid #9ca3af; height: 16px; }
-.notes { white-space: pre-wrap; }
+/* No page margin, so browsers leave out their date, address and page numbers. */
+@page { size: landscape; margin: 0; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { height: 100%; margin: 0; }
+body { font-family: system-ui, sans-serif; color: #111827; padding: 9mm 10mm;
+  display: flex; flex-direction: column; justify-content: center; gap: 4mm; }
+h1 { font-size: 26px; margin: 0; line-height: 1.1; }
+.map { flex: 0 1 auto; min-height: 0; display: flex; justify-content: center; }
+img { max-width: 100%; max-height: 100%; display: block; }
+ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2mm 7mm; font-size: 15px; }
+li { display: flex; align-items: center; gap: 6px; }
+.visits { color: #4b5563; }
+.notes { font-size: 14px; white-space: pre-wrap; color: #374151; margin: 0; }
 </style></head><body>
 <h1>${escape(plan.title)}</h1>
-<div class="sub">${escape(entryTitle(plan.field))} · printed ${escape(date)}</div>
-<img src="${image}" alt="The mat with the mission pins and the robot's trips">
-<div class="legend">
-  <div><h2>Missions</h2><ul>${pinRows || '<li>No pins yet</li>'}</ul></div>
-  <div><h2>Trips</h2><ul style="columns:1">${tripRows || '<li>No trips yet</li>'}</ul></div>
-  ${plan.notes ? `<div><h2>Notes</h2><div class="notes">${escape(plan.notes)}</div></div>` : ''}
-</div>
+<div class="map"><img src="${image}" alt="The mat with the mission pins and the robot's trips"></div>
+${tripKey ? `<ul>${tripKey}</ul>` : ''}
+${plan.notes ? `<p class="notes">${escape(plan.notes)}</p>` : ''}
 </body></html>`);
             win.document.close();
             const img = win.document.querySelector('img');

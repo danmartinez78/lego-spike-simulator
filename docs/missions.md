@@ -72,8 +72,11 @@ a map of the field's mat for planning a match:
 -   **Lock** (coaches only): students can still open and print a locked map
     (🔒 in the list), but can't change or delete it. To try changes, they use
     **Save as a new map**.
--   **Print** makes one landscape page: the mat with the pins and trips, then
-    the missions, the trips with lines to write on, and the notes.
+-   **Print** makes one landscape page for the team's posterboard: the map's
+    name, the map with big labels, and the map's notes. Each trip starts with
+    a numbered badge and has its own dash pattern, so trips stay apart in
+    black and white. When trip names are in the key, the key goes under the
+    map with the missions each trip visits (like "M08, M06").
 
 Mission labels find a free spot by themselves: each tries spots around its pin
 and takes the nearest one that doesn't cover another label, a pin, a trip line
