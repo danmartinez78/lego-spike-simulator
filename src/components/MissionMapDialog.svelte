@@ -108,7 +108,20 @@
         }
     }
 
-    async function save() {
+    // Students can't change a map a coach locked, only save a copy of it.
+    $: lockedForMe = !!plan.id && !!plan.locked && !coach;
+
+    function copyTitle(title: string) {
+        const base = title.trim() || 'Our match plan';
+        const taken = new Set(plans.map((p) => p.title));
+        if (!taken.has(base)) return base;
+        for (let n = 2; ; n++) {
+            const name = `${base.replace(/ \(copy( \d+)?\)$/, '')} (copy${n == 2 ? '' : ` ${n - 1}`})`;
+            if (!taken.has(name)) return name;
+        }
+    }
+
+    async function save(asNew = false) {
         busy = true;
         message = '';
         try {
@@ -116,10 +129,15 @@
                 ...p,
                 number: Number.isInteger(p.number) ? p.number : i + 1
             }));
-            const result = await savePlan(coach, plan);
+            const toSave: Plan = asNew
+                ? { ...plan, id: undefined, locked: false, title: copyTitle(plan.title) }
+                : plan;
+            const result = await savePlan(coach, toSave);
             plans = await listPlans(coach);
             show(result);
-            message = 'Saved. Everyone on the team can open this map now.';
+            message = asNew
+                ? `Saved as a new map, "${result.title}". Everyone on the team can open it.`
+                : 'Saved. Everyone on the team can open this map now.';
         } catch (e) {
             message = `Could not save the map: ${(e as Error).message}`;
         } finally {
@@ -472,7 +490,7 @@ li { break-inside: avoid; margin-bottom: 4px; }
                         on:change={(e) => pickPlan(e.currentTarget.value)}
                     >
                         {#each plans as p}
-                            <option value={p.id}>{p.title}</option>
+                            <option value={p.id}>{p.locked ? '🔒 ' : ''}{p.title}</option>
                         {/each}
                         <option value="">{plan.id ? '+ New map' : 'New map (not saved yet)'}</option
                         >
@@ -499,21 +517,43 @@ li { break-inside: avoid; margin-bottom: 4px; }
                     </select>
                 </label>
                 <div class="flex gap-2 ms-auto">
-                    <Button
-                        size="sm"
-                        disabled={busy || !changed || !plan.title.trim()}
-                        on:click={save}>{changed ? 'Save' : 'Saved'}</Button
-                    >
+                    {#if !lockedForMe}
+                        <Button
+                            size="sm"
+                            disabled={busy || !changed || !plan.title.trim()}
+                            on:click={() => save()}>{changed ? 'Save' : 'Saved'}</Button
+                        >
+                    {/if}
+                    {#if plan.id}
+                        <Button
+                            size="sm"
+                            color={lockedForMe ? 'primary' : 'light'}
+                            disabled={busy}
+                            on:click={() => save(true)}>Save as a new map</Button
+                        >
+                    {/if}
                     <Button size="sm" color="light" disabled={busy || !mat} on:click={printMap}
                         >Print</Button
                     >
-                    {#if plan.id}
+                    {#if plan.id && !lockedForMe}
                         <Button size="sm" color="light" disabled={busy} on:click={remove}
                             >Delete</Button
                         >
                     {/if}
                 </div>
             </div>
+            {#if coach}
+                <label class="flex items-center gap-2 text-sm text-gray-700">
+                    <input type="checkbox" class="rounded" bind:checked={plan.locked} />
+                    Lock this map, so students can look at it and print it but not change it
+                    {#if changed}<span class="text-gray-500">(press Save)</span>{/if}
+                </label>
+            {:else if lockedForMe}
+                <div class="text-sm rounded-lg bg-amber-50 text-amber-900 px-3 py-2">
+                    🔒 Your coach locked this map. You can look at it and print it. To try changes,
+                    use <b>Save as a new map</b>.
+                </div>
+            {/if}
             {#if message}
                 <div class="text-sm rounded-lg bg-blue-50 text-blue-900 px-3 py-2">{message}</div>
             {/if}

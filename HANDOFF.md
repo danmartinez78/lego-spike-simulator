@@ -116,7 +116,10 @@ A reader-facing summary of everything the fork adds is in
     `server/plans.mjs`; button at the bottom of the Missions window): pins and
     trips in mm from the mat's center, stored as `TEAM_DIR/plans/<id>.json` on
     `/api/student/plans` and `/api/admin/plans`. Anyone on the team can add,
-    change and delete maps. Print opens a new window with a 2600 px picture of
+    change and delete maps, except that a coach can set `locked`: the server then
+    refuses students' PUT and DELETE (403), and the window offers students
+    **Save as a new map** (a copy, unlocked) instead. Only the admin API sets
+    `locked`. Labels (`tag()` in `src/lib/plans.ts`) flip left near the right edge. Print opens a new window with a 2600 px picture of
     the map and a legend (`@page` landscape). A trip "visits" a pin when a point
     is within 150 mm; clicking a pin while drawing a trip snaps to it. No MCP
     tools yet; a later idea is drawing the path the simulated robot drove.

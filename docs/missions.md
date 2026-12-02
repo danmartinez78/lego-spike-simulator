@@ -66,9 +66,17 @@ a map of the field's mat for planning a match:
     Drag a point to move it, double-click it to take it out, or press **Undo
     point**. Each trip lists the pins it passes and has a notes line.
 -   **Save** keeps the map for the whole team; pick a saved map from **Map**.
-    Anyone signed in can change or delete a map.
+    Anyone signed in can change or delete a map, unless a coach locked it.
+    **Save as a new map** keeps your changes as a copy and leaves the map you
+    opened as it was.
+-   **Lock** (coaches only): students can still open and print a locked map
+    (🔒 in the list), but can't change or delete it. To try changes, they use
+    **Save as a new map**.
 -   **Print** makes one landscape page: the mat with the pins and trips, then
     the missions, the trips with lines to write on, and the notes.
+
+Labels next to pins and trips flip to the left near the right edge of the
+map, so they stay readable on screen and on paper.
 
 Maps are stored as `plans/<id>.json` in `TEAM_DIR` (in Download backup too),
 on `/api/student/plans` and `/api/admin/plans` (code in `server/plans.mjs`).
