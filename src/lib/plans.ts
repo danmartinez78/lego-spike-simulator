@@ -49,18 +49,6 @@ export interface Plan {
 // Easy to tell apart, also when printed.
 export const tripColors = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c', '#0891b2'];
 
-// A different line for each trip too, so trips stay apart in black and white.
-const tripDashes = [[], [14, 7], [3, 6], [16, 6, 3, 6], [8, 8], [24, 8]];
-
-export function tripDash(index: number, unit = 1) {
-    return tripDashes[index % tripDashes.length].map((n) => n * unit);
-}
-
-// The badge at a trip's start, with its number.
-export function tripBadgeRadius(unit = 1) {
-    return 9 * unit;
-}
-
 export const planMapOpen = writable(false);
 
 // ---- Server ----------------------------------------------------------------------
@@ -234,7 +222,7 @@ function labelItems(
                             color: trip.color,
                             cx: px(view, trip.points[0].x),
                             cy: pz(view, trip.points[0].z),
-                            r: tripBadgeRadius(unit),
+                            r: 6 * unit,
                             labelAt: trip.labelAt
                         }
                     ]
@@ -368,9 +356,7 @@ export function drawPlan(
         ctx.stroke();
         ctx.strokeStyle = trip.color;
         ctx.lineWidth = (t == active ? 4 : 3) * unit;
-        ctx.setLineDash(tripDash(t, unit));
         ctx.stroke();
-        ctx.setLineDash([]);
         ctx.fillStyle = trip.color;
         for (let i = 1; i < points.length; i++) {
             const [x1, y1] = points[i - 1];
@@ -378,29 +364,14 @@ export function drawPlan(
             if (Math.hypot(x2 - x1, y2 - y1) > 30 * unit) arrow(ctx, x1, y1, x2, y2, 7 * unit);
         }
         points.forEach(([x, y], i) => {
-            if (i == 0) return;
             ctx.beginPath();
-            ctx.arc(x, y, 4 * unit, 0, Math.PI * 2);
-            ctx.fillStyle = '#ffffff';
+            ctx.arc(x, y, (i == 0 ? 6 : 4) * unit, 0, Math.PI * 2);
+            ctx.fillStyle = i == 0 ? trip.color : '#ffffff';
             ctx.fill();
             ctx.strokeStyle = trip.color;
             ctx.lineWidth = 2 * unit;
             ctx.stroke();
         });
-        // The trip's number where it starts.
-        const [sx, sy] = points[0];
-        ctx.beginPath();
-        ctx.arc(sx, sy, tripBadgeRadius(unit), 0, Math.PI * 2);
-        ctx.fillStyle = trip.color;
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2 * unit;
-        ctx.stroke();
-        ctx.fillStyle = '#ffffff';
-        ctx.font = `700 ${11 * unit}px system-ui, sans-serif`;
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(String(t + 1), sx, sy + 0.5 * unit);
     });
     const r = pinRadius(unit);
     const labels = layoutLabels(ctx, view, plan, unit);

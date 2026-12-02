@@ -16,7 +16,6 @@
         pinRadius,
         savePlan,
         tripColors,
-        tripDash,
         tripVisits,
         type LabelBox,
         type Plan,
@@ -433,18 +432,13 @@
                 const pin = plan.pins.find((p) => p.number == n);
                 return pin?.label.match(/^M\d+/i)?.[0].toUpperCase() ?? `pin ${n}`;
             };
-            const sample = (i: number, color: string) => {
-                const dash = tripDash(i).join(' ');
-                return `<svg width="46" height="22" viewBox="0 0 46 22" aria-hidden="true">
-<line x1="12" y1="11" x2="46" y2="11" stroke="${color}" stroke-width="4"${dash ? ` stroke-dasharray="${dash}"` : ''}/>
-<circle cx="11" cy="11" r="10" fill="${color}"/>
-<text x="11" y="15" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">${i + 1}</text></svg>`;
-            };
+            const swatch = (color: string) =>
+                `<span class="swatch" style="background:${color}"></span>`;
             const tripKey = (plan.tripKey ? plan.trips : [])
                 .map((t, i) => {
                     const visits = tripVisits(t, plan.pins).map(short);
                     const name = escape(t.name || `Trip ${i + 1}`);
-                    return `<li>${sample(i, t.color)}<span><b>${name}</b>${
+                    return `<li>${swatch(t.color)}<span><b>${name}</b>${
                         visits.length ? ` <span class="visits">${visits.join(', ')}</span>` : ''
                     }</span></li>`;
                 })
@@ -465,6 +459,7 @@ img { max-width: 100%; max-height: 100%; display: block; }
 ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 2mm 7mm; font-size: 15px; }
 li { display: flex; align-items: center; gap: 6px; }
 .visits { color: #4b5563; }
+.swatch { display: inline-block; width: 28px; height: 6px; border-radius: 3px; }
 .notes { font-size: 14px; white-space: pre-wrap; color: #374151; margin: 0; }
 </style></head><body>
 <h1>${escape(plan.title)}</h1>
