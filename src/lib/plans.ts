@@ -26,6 +26,9 @@ export interface PlanTrip {
     notes: string;
     // From the launch area, past the missions, and back.
     points: PlanPoint[];
+    // Where a student dragged the trip's name: its center, in mm from the
+    // trip's first point.
+    labelAt?: { dx: number; dz: number };
 }
 
 export interface Plan {
@@ -35,6 +38,8 @@ export interface Plan {
     pins: PlanPin[];
     trips: PlanTrip[];
     notes: string;
+    // Trip names in a key under the map instead of on it.
+    tripKey?: boolean;
     // Locked by a coach: students can open and print it, and save a copy.
     locked?: boolean;
     updated?: string;
@@ -129,9 +134,10 @@ function arrow(
 
 // ---- Labels ------------------------------------------------------------------------
 
-// A mission label's box on the canvas, in pixels.
+// A label's box on the canvas, in pixels: a mission pin's name or a trip's name.
 export interface LabelBox {
-    pin: number;
+    kind: 'pin' | 'trip';
+    index: number;
     x: number;
     y: number;
     w: number;
@@ -171,30 +177,84 @@ function labelFont(unit: number) {
     return `600 ${12 * unit}px system-ui, sans-serif`;
 }
 
+// What a label is attached to: a pin, or a trip's first point.
+interface LabelItem {
+    kind: 'pin' | 'trip';
+    index: number;
+    text: string;
+    color: string;
+    // The point on the canvas, and how big its dot is.
+    cx: number;
+    cy: number;
+    r: number;
+    labelAt?: { dx: number; dz: number };
+}
+
+function labelItems(
+    view: MatView,
+    plan: Pick<Plan, 'pins' | 'trips' | 'tripKey'>,
+    unit: number
+): LabelItem[] {
+    const pins: LabelItem[] = plan.pins
+        .map((pin, index) => ({ pin, index }))
+        .filter(({ pin }) => pin.label)
+        .sort((a, b) => a.pin.number - b.pin.number)
+        .map(({ pin, index }) => ({
+            kind: 'pin',
+            index,
+            text: pin.label,
+            color: '#111827',
+            cx: px(view, pin.x),
+            cy: pz(view, pin.z),
+            r: pinRadius(unit),
+            labelAt: pin.labelAt
+        }));
+    const trips: LabelItem[] = plan.tripKey
+        ? []
+        : plan.trips.flatMap((trip, index) =>
+              trip.points.length == 0
+                  ? []
+                  : [
+                        {
+                            kind: 'trip' as const,
+                            index,
+                            text: trip.name || `Trip ${index + 1}`,
+                            color: trip.color,
+                            cx: px(view, trip.points[0].x),
+                            cy: pz(view, trip.points[0].z),
+                            r: 6 * unit,
+                            labelAt: trip.labelAt
+                        }
+                    ]
+          );
+    return [...pins, ...trips];
+}
+
 /**
- * Place the mission labels: a label a student dragged stays where they put it,
- * and the others try spots around their pin, nearest first, and take the first
- * one that doesn't cover another label, a pin, a trip line or the map's edge.
+ * Place the labels of the pins and (unless they're in the key) the trips: a
+ * label a student dragged stays where they put it, and the others try spots
+ * around their point, nearest first, and take the first one that doesn't cover
+ * another label, a pin, a trip line or the map's edge.
  */
 export function layoutLabels(
     ctx: CanvasRenderingContext2D,
     view: MatView,
-    plan: Pick<Plan, 'pins' | 'trips'>,
+    plan: Pick<Plan, 'pins' | 'trips' | 'tripKey'>,
     unit = 1
 ): LabelBox[] {
     const mapW = view.width * view.scale;
     const mapH = view.height * view.scale;
     const edge = 2 * unit;
-    const r = pinRadius(unit);
+    const pr = pinRadius(unit);
     const g = 4 * unit;
     const h = 18 * unit;
     ctx.font = labelFont(unit);
     const lines = plan.trips.map((t) => t.points.map((p) => [px(view, p.x), pz(view, p.z)]));
     const pinBoxes = plan.pins.map((p) => ({
-        x: px(view, p.x) - r,
-        y: pz(view, p.z) - r,
-        w: 2 * r,
-        h: 2 * r
+        x: px(view, p.x) - pr,
+        y: pz(view, p.z) - pr,
+        w: 2 * pr,
+        h: 2 * pr
     }));
     const clamp = (b: Box): Box => ({
         ...b,
@@ -203,23 +263,17 @@ export function layoutLabels(
     });
     const placed: LabelBox[] = [];
     // Dragged labels first, so the others keep out of their way.
-    const order = plan.pins
-        .map((pin, i) => i)
-        .filter((i) => plan.pins[i].label)
-        .sort(
-            (a, b) =>
-                Number(!plan.pins[a].labelAt) - Number(!plan.pins[b].labelAt) ||
-                plan.pins[a].number - plan.pins[b].number
-        );
-    for (const i of order) {
-        const pin = plan.pins[i];
-        const cx = px(view, pin.x);
-        const cy = pz(view, pin.z);
-        const w = ctx.measureText(pin.label).width + 10 * unit;
-        if (pin.labelAt) {
-            const mx = cx + pin.labelAt.dx * view.scale;
-            const my = cy + pin.labelAt.dz * view.scale;
-            placed.push({ pin: i, ...clamp({ x: mx - w / 2, y: my - h / 2, w, h }) });
+    const items = labelItems(view, plan, unit).sort(
+        (a, b) => Number(!a.labelAt) - Number(!b.labelAt)
+    );
+    for (const item of items) {
+        const { cx, cy, r } = item;
+        const w = ctx.measureText(item.text).width + 10 * unit;
+        const id = { kind: item.kind, index: item.index };
+        if (item.labelAt) {
+            const mx = cx + item.labelAt.dx * view.scale;
+            const my = cy + item.labelAt.dz * view.scale;
+            placed.push({ ...id, ...clamp({ x: mx - w / 2, y: my - h / 2, w, h }) });
             continue;
         }
         let best: { box: Box; score: number } | undefined;
@@ -238,11 +292,12 @@ export function layoutLabels(
             ];
             for (const box of spots) {
                 const off =
-                    box.x < edge || box.y < edge || box.x + box.w > mapW - edge
+                    box.x < edge ||
+                    box.y < edge ||
+                    box.x + box.w > mapW - edge ||
+                    box.y + box.h > mapH - edge
                         ? 1
-                        : box.y + box.h > mapH - edge
-                          ? 1
-                          : 0;
+                        : 0;
                 const covers =
                     placed.filter((b) => overlaps(b, box)).length +
                     pinBoxes.filter((b) => overlaps(b, box)).length;
@@ -253,12 +308,20 @@ export function layoutLabels(
                 if (off + covers + hits == 0) break search;
             }
         }
-        placed.push({ pin: i, ...clamp(best!.box) });
+        placed.push({ ...id, ...clamp(best!.box) });
     }
     return placed;
 }
 
-// The label's center in mm from its pin, for saving where a student dragged it.
+// Where a label is attached: its pin, or its trip's first point.
+export function labelAnchor(
+    plan: Pick<Plan, 'pins' | 'trips'>,
+    label: Pick<LabelBox, 'kind' | 'index'>
+): PlanPoint {
+    return label.kind == 'pin' ? plan.pins[label.index] : plan.trips[label.index].points[0];
+}
+
+// The label's center in mm from its pin or trip start, for saving where a student dragged it.
 export function labelOffset(view: MatView, pin: PlanPoint, box: Box) {
     return {
         dx: Math.round((box.x + box.w / 2 - px(view, pin.x)) / view.scale),
@@ -280,7 +343,7 @@ function nearestOnBox(box: Box, x: number, y: number) {
 export function drawPlan(
     ctx: CanvasRenderingContext2D,
     view: MatView,
-    plan: Pick<Plan, 'pins' | 'trips'>,
+    plan: Pick<Plan, 'pins' | 'trips' | 'tripKey'>,
     unit = 1,
     active?: number
 ): LabelBox[] {
@@ -315,18 +378,19 @@ export function drawPlan(
     });
     const r = pinRadius(unit);
     const labels = layoutLabels(ctx, view, plan, unit);
-    // A thin line from a pin to a label that had to move away from it.
+    const items = labelItems(view, plan, unit);
+    const itemOf = (box: LabelBox) =>
+        items.find((i) => i.kind == box.kind && i.index == box.index)!;
+    // A thin line from a point to a label that had to move away from it.
     for (const box of labels) {
-        const pin = plan.pins[box.pin];
-        const x = px(view, pin.x);
-        const y = pz(view, pin.z);
+        const { cx: x, cy: y, r: dot, color } = itemOf(box);
         const [nx, ny] = nearestOnBox(box, x, y);
         const dist = Math.hypot(nx - x, ny - y);
-        if (dist <= r + 8 * unit) continue;
-        ctx.strokeStyle = '#111827';
+        if (dist <= dot + 8 * unit) continue;
+        ctx.strokeStyle = color;
         ctx.lineWidth = 1.5 * unit;
         ctx.beginPath();
-        ctx.moveTo(x + ((nx - x) / dist) * r, y + ((ny - y) / dist) * r);
+        ctx.moveTo(x + ((nx - x) / dist) * dot, y + ((ny - y) / dist) * dot);
         ctx.lineTo(nx, ny);
         ctx.stroke();
     }
@@ -347,18 +411,19 @@ export function drawPlan(
         ctx.fillText(String(pin.number), x, y + 0.5 * unit);
     }
     for (const box of labels) {
+        const { text, color } = itemOf(box);
         ctx.fillStyle = '#ffffffee';
-        ctx.strokeStyle = '#111827';
+        ctx.strokeStyle = color;
         ctx.lineWidth = 1.5 * unit;
         ctx.beginPath();
         ctx.roundRect(box.x, box.y, box.w, box.h, 4 * unit);
         ctx.fill();
         ctx.stroke();
-        ctx.fillStyle = '#111827';
+        ctx.fillStyle = color;
         ctx.font = labelFont(unit);
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        ctx.fillText(plan.pins[box.pin].label, box.x + 5 * unit, box.y + box.h / 2 + 0.5 * unit);
+        ctx.fillText(text, box.x + 5 * unit, box.y + box.h / 2 + 0.5 * unit);
     }
     ctx.lineCap = 'butt';
     ctx.lineJoin = 'miter';

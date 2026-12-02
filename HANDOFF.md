@@ -122,8 +122,9 @@ A reader-facing summary of everything the fork adds is in
     `locked`. Mission labels are placed by `layoutLabels()` in `src/lib/plans.ts`
     (spots around the pin, nearest first, avoiding labels, pins, trip lines and
     the edges; leader line when far), or at a dragged `pin.labelAt` (`{dx, dz}`,
-    mm from the pin to the label's center). Trip names are in a key under the
-    map, not on it. Print opens a new window with a 2600 px picture of
+    mm from the pin to the label's center). Trip names are labeled the same way
+    from the trip's first point (`trip.labelAt`), or listed in a key under the
+    map when the plan's `tripKey` is true. Print opens a new window with a 2600 px picture of
     the map and a legend (`@page` landscape). A trip "visits" a pin when a point
     is within 150 mm; clicking a pin while drawing a trip snaps to it. No MCP
     tools yet; a later idea is drawing the path the simulated robot drove.
